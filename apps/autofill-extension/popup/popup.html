@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  body { width: 320px; margin: 0; padding: 12px; font: 13px/1.5 system-ui, sans-serif; }
+  h1 { font-size: 15px; margin: 0 0 8px; }
+  .row { display: flex; gap: 6px; margin: 8px 0; }
+  input[type=text] { flex: 1; padding: 6px; border: 1px solid #ccc; border-radius: 6px; }
+  select { width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 6px; }
+  button { padding: 7px 10px; border: 0; border-radius: 6px; cursor: pointer; }
+  .primary { background: #111827; color: #fff; }
+  .ghost { background: #f3f4f6; }
+  #fields { max-height: 220px; overflow: auto; border: 1px solid #eee; border-radius: 6px; padding: 6px; }
+  #fields label { display: block; padding: 2px 0; }
+  #status { min-height: 20px; color: #374151; white-space: pre-wrap; }
+  .hint { color: #6b7280; font-size: 12px; }
+</style>
+</head>
+<body>
+  <h1>拼履自动填写</h1>
+  <div class="row">
+    <input id="apiBase" type="text" placeholder="API 地址（默认自动探测）" />
+    <button id="reload" class="ghost">加载档案</button>
+  </div>
+  <select id="profile"></select>
+  <div class="row"><div id="fields"></div></div>
+  <div class="row">
+    <button id="preview" class="ghost">预览可填项</button>
+    <button id="fill" class="primary">填充本页</button>
+  </div>
+  <div id="status"></div>
+  <p class="hint">数据仅从本机拼履 API 读取，不上传任何服务器。未知站点用通用规则匹配姓名/手机/邮箱/学校等；单选框类性别需站点适配，暂跳过。</p>
+  <script src="popup.js"></script>
+</body>
+</html>
