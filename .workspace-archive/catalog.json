@@ -1,0 +1,17 @@
+{
+  "date": "2026-11-27",
+  "branch": "archive/workspace-20261127-04-01a21ad3",
+  "git_commit": "223c55d86d13e8ea85a163ae150806003409fd60",
+  "git_tree": "06cf0ba09dbe4161087e2a177f674564abebbbc2",
+  "git_files": 162,
+  "files": 237,
+  "original_bytes": 2009135,
+  "archive_assets": [
+    {
+      "asset": "workspace-001.tar.zst",
+      "sha256": "65a30109404a5eb9dd3ba5b08f2ae6386c0270bf2099f505eb96af117dd15107",
+      "files": 75,
+      "manifest": "workspace-001.jsonl"
+    }
+  ]
+}
