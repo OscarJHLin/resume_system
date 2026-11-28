@@ -5,6 +5,15 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Release tag (vX.Y.Z)
+        required: true
+        type: string
+      release_id:
+        description: ID of the pre-created draft release
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -32,6 +41,31 @@ jobs:
           node-version: "22"
           cache: npm
 
+      - name: Validate release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+          RELEASE_ID: ${{ inputs.release_id }}
+          EVENT_NAME: ${{ github.event_name }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version=$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")
+          [[ "$RELEASE_TAG" == "v${version}" ]]
+          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$RELEASE_ID" =~ ^[0-9]+$ ]] || exit 1
+            gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" | \
+              jq -e --arg tag "$RELEASE_TAG" --arg sha "$EXPECTED_SHA" \
+                '.tag_name == $tag and .draft == true and .target_commitish == $sha' > /dev/null
+          else
+            # The action searches all releases by tag even when releaseDraft is true.
+            gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" | \
+              jq -se --arg tag "$RELEASE_TAG" \
+                '[.[][] | select(.tag_name == $tag and .draft != true)] | length == 0' > /dev/null
+          fi
+
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
 
@@ -42,6 +76,7 @@ jobs:
         run: npm run desktop:prepare
 
       - name: Build Tauri + upload Release assets
+        id: bundle
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -49,27 +84,31 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: apps/desktop
-          tagName: ${{ github.ref_name }}
-          releaseName: 拼履 ${{ github.ref_name }}
+          # The macOS wrapper verifies the finished bundles before this action uploads them.
+          tauriScript: ${{ runner.os == 'macOS' && 'bash ../../scripts/verify-macos-bundle.sh --build' || 'npm run tauri' }}
+          tagName: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+          releaseId: ${{ inputs.release_id }}
+          releaseCommitish: ${{ github.sha }}
+          releaseName: 拼履 ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
           releaseBody: |
-            ## 拼履 ${{ github.ref_name }}（1.6.1）
+            ## 拼履 ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}（1.6.2）
 
-            照片上传体验修复；隐藏侧栏「放入」按钮（请直接拖拽）。
+            修复 macOS 桌面窗口启动白屏，并增加 Mac 安装包签名校验。
 
             ### 下载安装
             | 平台 | 文件 | 安装 |
             |---|---|---|
-            | **macOS**（Apple Silicon） | `Pinlu_1.6.1_aarch64.dmg` | 打开 DMG，拖到「应用程序」（Finder / 菜单栏显示 **拼履**） |
-            | **Windows**（x64） | `Pinlu_1.6.1_x64-setup.exe` | 双击运行 NSIS 安装程序 |
+            | **macOS**（Apple Silicon） | `Pinlu_1.6.2_aarch64.dmg` | 打开 DMG，拖到「应用程序」（Finder / 菜单栏显示 **拼履**） |
+            | **Windows**（x64） | `Pinlu_1.6.2_x64-setup.exe` | 双击运行 NSIS 安装程序 |
 
             `.sig` / `.app.tar.gz` / `-setup.zip` / `latest.json` 为自动更新所用，无需手动下载。
 
             ### 本版更新
-            - **照片**：新建/编辑基本信息可先选照片再保存；提高上传体积上限，修复 `length limit exceeded`
-            - **界面**：侧栏模块卡片去掉「放入」按钮，请直接拖到左侧对应区块
+            - **macOS 桌面启动**：为桌面本机服务使用新的默认端口，避免加载旧地址的页面资源。
+            - **macOS 安装包**：打包时生成应用资源签名，上传前校验 DMG 中的应用。
 
             ### 升级说明
-            - 已安装 **1.6.0** 的用户：应用内会提示新版本，点「立即更新」即可
+            - 已安装 **1.6.1** 的用户可下载新版安装包覆盖应用。
             - 用户数据在 App Data，升级不覆盖
 
             ### 运行要求
@@ -79,7 +118,7 @@ jobs:
             ### 数据路径
             - macOS: `~/Library/Application Support/com.pinlu.desktop/resume.db`
             - Windows: `%APPDATA%\com.pinlu.desktop\resume.db`
-          releaseDraft: false
+          releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
@@ -102,8 +141,11 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+          RELEASE_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.release_id || steps.bundle.outputs.releaseId }}
         run: |
           set -euo pipefail
+          [[ "$RELEASE_ID" =~ ^[0-9]+$ ]] || exit 1
           NSIS_DIR="apps/desktop/src-tauri/target/release/bundle/nsis"
           EXE=$(ls "$NSIS_DIR"/*-setup.exe | head -1)
           SIG="${EXE}.sig"
@@ -115,10 +157,9 @@ jobs:
           # tauri-action may already have uploaded; delete by asset id then upload
           # (name-based delete-asset is flaky on Windows runners → 422 already exists).
           REPO="${{ github.repository }}"
-          TAG="${{ github.ref_name }}"
           for f in "$EXE" "$SIG" "$ZIP"; do
             name=$(basename "$f")
-            asset_id=$(gh api "repos/${REPO}/releases/tags/${TAG}" \
+            asset_id=$(gh api "repos/${REPO}/releases/${RELEASE_ID}" \
               --jq ".assets[] | select(.name==\"${name}\") | .id" | head -1 || true)
             if [ -n "${asset_id}" ]; then
               gh api -X DELETE "repos/${REPO}/releases/assets/${asset_id}" || true
@@ -126,8 +167,8 @@ jobs:
             gh release upload "$TAG" "$f" --clobber || {
               sleep 10
               gh release upload "$TAG" "$f" --clobber || \
-                gh api "repos/${REPO}/releases/tags/${TAG}" --jq ".assets[].name" | grep -qx "${name}"
+                gh api "repos/${REPO}/releases/${RELEASE_ID}" --jq ".assets[].name" | grep -qx "${name}"
             }
           done
           echo "Uploaded:"
-          gh release view "$TAG" --json assets --jq '.assets[].name'
+          gh api "repos/${REPO}/releases/${RELEASE_ID}" --jq '.assets[].name'

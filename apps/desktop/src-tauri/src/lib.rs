@@ -175,6 +175,10 @@ fn spawn_node_dev_server(app: &tauri::AppHandle) -> Result<(Child, PathBuf), Str
   Ok((child, data_dir))
 }
 
+// Keep packaged macOS builds off the loopback origin used by older WebKit caches.
+const RUST_API_DEFAULT_PORT: u16 =
+  if cfg!(all(target_os = "macos", not(debug_assertions))) { 8789 } else { 8787 };
+
 /// Start in-process Rust HTTP on the host/port the WebView expects.
 fn start_rust_api(app: &tauri::AppHandle) -> Result<PathBuf, String> {
   let paths = resolve_paths(app)?;
@@ -195,7 +199,7 @@ fn start_rust_api(app: &tauri::AppHandle) -> Result<PathBuf, String> {
   let port: u16 = std::env::var("PORT")
     .ok()
     .and_then(|p| p.parse().ok())
-    .unwrap_or(8787);
+    .unwrap_or(RUST_API_DEFAULT_PORT);
 
   std::thread::Builder::new()
     .name("pinlu-rust-api".into())
@@ -351,8 +355,11 @@ pub fn run() {
       updater::install_update
     ])
     .setup(|app| {
-      let port = std::env::var("PORT").unwrap_or_else(|_| "8787".into());
       let backend = api_backend();
+      let port = std::env::var("PORT").unwrap_or_else(|_| match backend {
+        ApiBackend::Rust => RUST_API_DEFAULT_PORT.to_string(),
+        ApiBackend::Node => "8787".into(),
+      });
       // Never panic here: macOS ObjC didFinishLaunching cannot unwind → SIGABRT.
       let data_dir = match backend {
         ApiBackend::Rust => match start_rust_api(app.handle()) {
